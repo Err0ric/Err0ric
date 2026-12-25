@@ -40,23 +40,24 @@ ABOUT = [
 # shorter wording where the phone version would run past the edge
 ABOUT_PHONE = {"AI security (MITRE ATLAS + ATT&CK)": "AI security (ATLAS + ATT&CK)"}
 
-# slug, name, where the row leads, description (desktop), description (phone, 2 lines)
+# slug, name, where the row leads, description (desktop, 60 characters at most),
+# description (phone, 38 characters at most)
 PROJECTS = [
     ("lure", "Lure", "open source",
-     "Attacks AI agents with prompt injection and tool abuse, then grades them",
-     ["Attacks AI agents with prompt", "injection, then grades them"]),
+     "Attacks AI agents with prompt injection, then grades them",
+     "Attacks AI agents, then grades them"),
     ("remnant", "Remnant", "early preview",
      "See the AI your company actually uses",
-     ["See the AI your company", "actually uses"]),
+     "See the AI your company actually uses"),
     ("crawlr", "CrawlR", "crawlr.lol",
      "OSINT from a username, email, domain or IP, with no account",
-     ["OSINT from a username, email,", "domain or IP, with no account"]),
+     "OSINT from a username, email or IP"),
     ("darkwire", "Darkwire", "darkwire.tech",
      "Security news and CVEs on one live board, no ads or tracking",
-     ["Security news and CVEs on one", "live board, no ads or tracking"]),
+     "Security news and CVEs on one board"),
     ("netrunner", "Netrunner", "open source",
-     "A cyber theme for Claude Code, in the desktop app and the terminal",
-     ["A cyber theme for Claude Code,", "desktop app and terminal"]),
+     "A cyber theme for Claude Code, desktop app and terminal",
+     "A cyber theme for Claude Code"),
 ]
 
 # 12 x 12 pixel marks. '#' is violet, 'o' is the accent.
@@ -264,25 +265,25 @@ def about(phone):
 # ---------------------------------------------------------------- PROJECTS ---
 def project(p, phone):
     slug, name, where, desc, desc_phone = p
-    w, h = (400, 92) if phone else (900, 82)
+    w, h = (400, 54) if phone else (900, 42.5)
     h = snap(h, w)
     s = Svg(w, h)
     s.add(f'<rect width="{w}" height="{h}" fill="{INK}"/><path d="M0 .75H{w}" stroke="{RULE}" stroke-width="1.5"/>')
-    c = 3 if phone else 4
-    mx, my = (20, 26) if phone else (32, 18)
+    c, pad = 2, 20 if phone else 32
+    my = (h - 12 * c) / 2 + .75
     for ch, col in (("#", KEY), ("o", ACCENT)):
-        d = "".join(f"M{mx + x * c} {my + y * c}h{c}v{c}h-{c}z" for y, r in enumerate(MARKS[slug]) for x, v in enumerate(r) if v == ch)
-        s.add(f'<path fill="{col}" d="{d}" shape-rendering="crispEdges"/>')
-    tx = 74 if phone else 108
-    if phone:
-        s.text(tx, 31, name, 19.25, TEXT)
-        s.text(w - 20, 31, where, 11, SOFT, "end")
-        for i, l in enumerate(desc_phone):
-            s.text(tx, 53 + i * 19, l, 13.2, SOFT)
-    else:
-        s.text(tx, 35, name, 22, TEXT)
-        s.text(w - 32, 35, where, 13.75, KEY, "end")
-        s.text(tx, 60, desc, 15.4, SOFT)
+        d = "".join(f"M{pad + x * c} {my + y * c:.2f}h{c}v{c}h-{c}z" for y, r in enumerate(MARKS[slug]) for x, v in enumerate(r) if v == ch)
+        s.add(f'<path fill="{col}" d="{d}"/>')
+    tx = pad + 12 * c + 14
+    if phone:       # name and tag, with the description under them
+        s.text(tx, 23.5, name, 14.3, TEXT)
+        s.text(w - pad, 23.5, where, 11, KEY, "end")
+        s.text(tx, 42, desc_phone, 13.2, SOFT)
+    else:           # one line, like a directory listing, names the size of the terminal text
+        y = h / 2 + 6.2
+        s.text(tx, y, name, 16.5, TEXT)
+        s.text(tx + adv(16.5) * 11, y, desc, 14.3, SOFT)
+        s.text(w - pad, y, where, 12.65, KEY, "end")
     s.out(f"p_{slug}{'-phone' if phone else ''}.svg", name)
 
 
