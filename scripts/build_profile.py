@@ -98,6 +98,7 @@ INK, LINE = "#130a24", "#2c1a50"
 RULE = "#4b3585"       # full-width rule on every join, so the joins look drawn on purpose
 TEXT, SOFT, KEY = "#ede6ff", "#b3a4d9", "#a47bff"
 ACCENT = "#ff4fd8"      # the pink from the avatar
+FAINT = "#3a2766"       # the rabbit's word: barely above the background, easy to miss on purpose
 WAVES = [("#2a1457", "#371a75"), ("#4a1fa0", "#5a27bd"), ("#6d33dd", "#9560ff")]
 
 
@@ -353,7 +354,7 @@ def end(phone, at):
     s.add("</g>")
     t += .5
     for i, ch in enumerate(SAYS):
-        s.text(pad + a * (max(map(len, RABBIT)) + 2 + i), top + SHADES * lh, ch, size, KEY, extra=f' style="animation:on .01s {t + i * .1:.2f}s both"')
+        s.text(pad + a * (max(map(len, RABBIT)) + 2 + i), top + SHADES * lh, ch, size, FAINT, extra=f' style="animation:on .01s {t + i * .1:.2f}s both"')
     t += len(SAYS) * .1
     # back at the prompt, cursor blinking
     s.add(f'<g style="animation:on .01s {t + .3:.2f}s both">')
