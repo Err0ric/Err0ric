@@ -5,7 +5,13 @@ Builds every image on the profile page. One terminal session, top to bottom:
     top      waves + binary banner
     terminal the prompt types `cat about.txt`, then `ls projects/`
     p_*      one clickable row per project
-    end      `exit`, and one snake that eats the binary
+    end      `./rabbit`
+
+It plays once, in order: about.txt prints, `ls projects/` is typed, the rows
+print one by one, then `./rabbit` is typed and it shows up. Every piece is
+its own image with its own clock, so each one waits a fixed time counted from
+when it loads (see TIMING). Without animation, or with reduced motion, everything
+just shows.
 
 Each piece is written twice: images/<name>.svg (desktop, 900 wide) and
 images/<name>-phone.svg (400 wide, larger text). README.md stacks them with no
@@ -17,6 +23,7 @@ No dependencies beyond Python 3. Text is drawn as outlines from glyphs.json
 """
 import json
 import random
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -60,6 +67,18 @@ PROJECTS = [
      "A cyber theme for Claude Code"),
 ]
 
+# the last thing the terminal prints, and what it says
+RABBIT = r"""
+ /\     /\
+ \ \   / /
+  \ \_/ /
+ [##]=[##]
+ \   __/ /
+  \_____/
+""".strip("\n").splitlines()
+SAYS = "follow?"
+SHADES = next(i for i, line in enumerate(RABBIT) if "##" in line)
+
 # 12 x 12 pixel marks. '#' is violet, 'o' is the accent.
 MARKS = {
     "lure": ["......##....", ".....#..#...", "......##....", "......#.....", "......#.....", "......#.....",
@@ -84,6 +103,14 @@ WAVES = [("#2a1457", "#371a75"), ("#4a1fa0", "#5a27bd"), ("#6d33dd", "#9560ff")]
 
 # width each version is shown at on github.com (desktop README column, 390 px phone)
 CSS_W = {900: 846, 400: 324}
+
+
+# ------------------------------------------------------------------ TIMING ---
+KEY_S = .06             # seconds per typed key
+PRINT_S = .003          # seconds per printed character of about.txt
+ROW_GAP = .45           # `ls projects/` typed, then this pause, then the first row
+ROW_STEP = .2           # one row to the next
+ON = "@keyframes on{from{opacity:0}}"
 
 
 # ----------------------------------------------------------------- HELPERS ---
@@ -226,10 +253,9 @@ def about(phone):
     h = snap(y - lh + (18 if phone else 24), w)
     s = Svg(w, h)
     s.add(f'<rect width="{w}" height="{h}" fill="{INK}"/><path d="M0 .75H{w}" stroke="{RULE}" stroke-width="1.5"/>')
-    s.css.append("@keyframes t{to{transform:scaleX(0)}}@keyframes k{0%,55%{opacity:1}56%,100%{opacity:0}}"
-                 "@keyframes on{from{opacity:0}}@keyframes off{to{opacity:0}}@keyframes m{from{transform:none}}")
-    t = .5
-    for ln_i, (y, (segs, cmd)) in enumerate(pos):
+    s.css.append("@keyframes t{to{transform:scaleX(0)}}" + ON + "@keyframes off{to{opacity:0}}@keyframes m{from{transform:none}}")
+    t = .3
+    for y, (segs, cmd) in pos:
         x, n = pad, 0
         if cmd:         # the prompt itself waits its turn
             s.add(f'<g style="animation:on .01s {max(t - .25, 0):.2f}s both">')
@@ -241,34 +267,35 @@ def about(phone):
             s.add("</g>")
             s.text(x, y, cmd, size, TEXT)
             full = a * len(cmd)
-            dur = len(cmd) * .07
+            dur = len(cmd) * KEY_S
             s.add(f'<rect class="cover" x="{x0 - 1:.1f}" y="{y - size:.1f}" width="{full + 3:.1f}" height="{size * 1.4:.1f}" fill="{INK}" '
                   f'style="transform-origin:{x0 + full + 2:.1f}px 0;animation:t {dur:.2f}s steps({len(cmd)}) {t:.2f}s both,off .01s {t + dur + .01:.2f}s forwards"/>')
-            last = ln_i == len(pos) - 1
-            # block cursor: rides along while the command is typed; the last one stays and blinks
-            gone = "" if last else f",off .01s {t + dur + .2:.2f}s forwards"
-            s.add(f'<g{"" if last else ' class="cover"'} style="animation:on .01s {max(t - .25, 0):.2f}s both{gone}">'
+            # block cursor: rides along while the command is typed, then goes
+            s.add(f'<g class="cover" style="animation:on .01s {max(t - .25, 0):.2f}s both,off .01s {t + dur + .2:.2f}s forwards">'
                   f'<g transform="translate({full:.1f} 0)" style="animation:m {dur:.2f}s steps({len(cmd)}) {t:.2f}s both">'
-                  f'<rect x="{x0 + a * .15:.1f}" y="{y - size * .78:.1f}" width="{a * .85:.1f}" height="{size:.1f}" fill="{ACCENT}"'
-                  + (f' style="animation:k 1.1s {t + dur:.2f}s infinite"' if last else "") + '/></g></g>')
-            t += dur + .35
+                  f'<rect x="{x0 + a * .15:.1f}" y="{y - size * .78:.1f}" width="{a * .85:.1f}" height="{size:.1f}" fill="{ACCENT}"/></g></g>')
+            typed = t + dur
+            t += dur + .2
         else:
             n = len("".join(q for q, _ in segs))
             full = a * n
-            dur = n * .013
+            dur = n * PRINT_S
             s.add(f'<rect class="cover" x="{pad - 1}" y="{y - size:.1f}" width="{full + 3:.1f}" height="{size * 1.4:.1f}" fill="{INK}" '
                   f'style="transform-origin:{pad + full + 2:.1f}px 0;animation:t {dur:.2f}s steps({n}) {t:.2f}s both,off .01s {t + dur + .01:.2f}s forwards"/>')
-            t += dur + .05
+            t += dur + .04
     s.out("terminal-phone.svg" if phone else "terminal.svg", "about.txt")
+    return typed + ROW_GAP      # when the first row may print
 
 
 # ---------------------------------------------------------------- PROJECTS ---
-def project(p, phone):
+def project(p, phone, at):
     slug, name, where, desc, desc_phone = p
     w, h = (400, 54) if phone else (900, 42.5)
     h = snap(h, w)
     s = Svg(w, h)
-    s.add(f'<rect width="{w}" height="{h}" fill="{INK}"/><path d="M0 .75H{w}" stroke="{RULE}" stroke-width="1.5"/>')
+    s.css.append(ON)
+    s.add(f'<rect width="{w}" height="{h}" fill="{INK}"/><g style="animation:on .01s {at:.2f}s both">'
+          f'<path d="M0 .75H{w}" stroke="{RULE}" stroke-width="1.5"/>')
     c, pad = 2, 20 if phone else 32
     my = (h - 12 * c) / 2 + .75
     for ch, col in (("#", KEY), ("o", ACCENT)):
@@ -284,69 +311,64 @@ def project(p, phone):
         s.text(tx, y, name, 16.5, TEXT)
         s.text(tx + adv(16.5) * 11, y, desc, 14.3, SOFT)
         s.text(w - pad, y, where, 12.65, KEY, "end")
+    s.add("</g>")
     s.out(f"p_{slug}{'-phone' if phone else ''}.svg", name)
 
 
 # --------------------------------------------------------------------- END ---
-def end(phone):
-    w, h = (400, 128) if phone else (900, 128)
-    h = snap(h, w)
+def end(phone, at):
+    w, pad, r = (400, 20, 12) if phone else (900, 32, 12)
+    size, lh = (13.2, 14.5) if phone else (16.5, 18)
+    a = adv(size)
+    top = 34 + lh * (1.5 if phone else 1.4)
+    last = top + lh * (len(RABBIT) + .7)
+    h = snap(last + (20 if phone else 26), w)
     s = Svg(w, h)
-    r, cell = 12, 16
     s.add(f'<path d="M0 0H{w}V{h - r}Q{w} {h} {w - r} {h}H{r}Q0 {h} 0 {h - r}Z" fill="{INK}"/>')
-    pad = 20 if phone else 32
-    s.add(f'<path d="M0 .75H{w}" stroke="{RULE}" stroke-width="1.5"/>')
-    size = 13.2 if phone else 16.5
-    x = pad
-    for txt, col in (("err0ric", KEY), ("@toaster:~$ ", SOFT), ("exit", TEXT)):
-        x = s.text(x, 34, txt, size, col)
-    # field of digits, 4 rows, and a closed loop through it
-    n = int((w - 2 * pad) / cell)
-    ox, oy, rows = pad, 50, 4
-    loop, c = [], 0
-    # out along the lower three rows in tall steps, home along the top row
-    n -= (n % 2)
-    for c in range(n):
-        ys = (3, 2, 1) if c % 2 else (1, 2, 3)
-        if c == 0:
-            ys = (0, 1, 2, 3)
-        if c == n - 1:
-            ys = (3, 2, 1, 0)
-        loop += [(c, yy) for yy in ys]
-    loop += [(c, 0) for c in range(n - 2, 0, -1)]
-    L = len(loop)
-    T = L * (.11 if not phone else .13)
-    rnd = random.Random(11)
-    s.css.append("@keyframes e{0%{opacity:0}10%{opacity:0}18%,100%{opacity:.62}}.e{animation:e " + f"{T:.1f}s linear infinite" + "}")
-    for i, (cx, cy) in enumerate(loop):
-        if rnd.random() < .5:
-            s.text(ox + cx * cell + 8, oy + cy * cell + 12.5, rnd.choice("01"), 11, KEY, "middle",
-                   f' class="e" opacity=".62" style="animation-delay:-{T * 1.3 - i * T / L:.2f}s"')
-    # snake: keyframes only where the loop turns
-    kf = []
-    for i in range(L + 1):
-        p0, p1, p2 = loop[(i - 1) % L], loop[i % L], loop[(i + 1) % L]
-        if i in (0, L) or (p1[0] - p0[0], p1[1] - p0[1]) != (p2[0] - p1[0], p2[1] - p1[1]):
-            kf.append(f"{i / L * 100:.3f}%{{transform:translate({ox + p1[0] * cell}px,{oy + p1[1] * cell}px)}}")
-    s.css.append("@keyframes s{" + "".join(kf) + "}.s{animation:s " + f"{T:.1f}s linear infinite" + "}")
-    seg = 9
-    start = L - 8
-    for i in reversed(range(seg)):
-        px, py = loop[(start - i) % L]
-        g = 1 + i * .35
-        fill = ACCENT if i == 0 else "#c44df0" if i < 4 else "#9a55ff"
-        eye = f'<rect x="9" y="4" width="3" height="3" fill="{INK}"/>' if i == 0 else ""
-        s.add(f'<g class="s" transform="translate({ox + px * cell} {oy + py * cell})" style="animation-delay:-{T - i * T / L + T * .30:.2f}s">'
-              f'<rect x="{g:.2f}" y="{g:.2f}" width="{cell - 2 * g:.2f}" height="{cell - 2 * g:.2f}" rx="2" fill="{fill}"/>{eye}</g>')
+    s.css.append(ON + "@keyframes off{to{opacity:0}}@keyframes k{0%,55%{opacity:1}56%,100%{opacity:0}}@keyframes m{from{transform:none}}")
+
+    def prompt(y):
+        x = s.text(pad, y, "err0ric", size, KEY)
+        return s.text(x, y, "@toaster:~$ ", size, SOFT)
+
+    def cursor(x, y):
+        return f'<rect x="{x + a * .15:.1f}" y="{y - size * .78:.1f}" width="{a * .85:.1f}" height="{size:.1f}" fill="{ACCENT}"'
+
+    # the rule closes the last row; then the prompt, and the command key by key
+    s.add(f'<g style="animation:on .01s {at:.2f}s both"><path d="M0 .75H{w}" stroke="{RULE}" stroke-width="1.5"/>')
+    x, cmd, t = prompt(34), "./rabbit", at + .3
+    for i, ch in enumerate(cmd):
+        s.text(x + a * i, 34, ch, size, TEXT, extra=f' style="animation:on .01s {t + i * KEY_S:.2f}s both"')
+    dur = len(cmd) * KEY_S
+    s.add(f'<g class="cover" style="animation:off .01s {t + dur + .15:.2f}s forwards"><g transform="translate({len(cmd) * a:.1f} 0)" '
+          f'style="animation:m {dur:.2f}s steps({len(cmd)}) {t:.2f}s both">{cursor(x, 34)}/></g></g></g>')
+    t += dur + .3
+    # the rabbit, in pink shades, then its one word, key by key
+    s.add(f'<g style="animation:on .01s {t:.2f}s both">')
+    for i, line in enumerate(RABBIT):
+        x = pad
+        for part in re.split("(##)", line):
+            s.text(x, top + i * lh, part, size, ACCENT if part == "##" else TEXT)
+            x += a * len(part)
+    s.add("</g>")
+    t += .5
+    for i, ch in enumerate(SAYS):
+        s.text(pad + a * (max(map(len, RABBIT)) + 2 + i), top + SHADES * lh, ch, size, KEY, extra=f' style="animation:on .01s {t + i * .1:.2f}s both"')
+    t += len(SAYS) * .1
+    # back at the prompt, cursor blinking
+    s.add(f'<g style="animation:on .01s {t + .3:.2f}s both">')
+    s.add(cursor(prompt(last), last) + ' style="animation:k 1.1s infinite"/></g>')
     s.body.append(f'<path d="M.75 0V{h - r}Q.75 {h - .75} {r} {h - .75}H{w - r}Q{w - .75} {h - .75} {w - .75} {h - r}V0" fill="none" stroke="{LINE}" stroke-width="1.5"/>')
-    s.out("end-phone.svg" if phone else "end.svg", "exit", False, f"linear-gradient({INK} 50%,transparent 50%) no-repeat")
+    s.out("end-phone.svg" if phone else "end.svg", cmd, False, f"linear-gradient({INK} 50%,transparent 50%) no-repeat")
 
 
 if __name__ == "__main__":
     IMG.mkdir(exist_ok=True)
     for phone in (False, True):
         banner(phone)
-        about(phone)
+        at = about(phone)
         for p in PROJECTS:
-            project(p, phone)
-        end(phone)
+            project(p, phone, at)
+            at += ROW_STEP
+        end(phone, at)
+        print(f"rows print from {at - ROW_STEP * len(PROJECTS):.2f} s, last command at {at:.2f} s")
